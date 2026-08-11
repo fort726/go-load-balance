@@ -12,6 +12,7 @@ import (
 type HealthChecker struct {
 	pool     *Pool
 	interval time.Duration
+	path     string
 	client   *http.Client
 }
 
@@ -25,10 +26,20 @@ func NewHealthChecker(pool *Pool, interval time.Duration) *HealthChecker {
 	return &HealthChecker{
 		pool:     pool,
 		interval: interval,
+		path:     "/v1/models",
 		client: &http.Client{
 			Timeout:   timeout,
 			Transport: backendTransport,
 		},
+	}
+}
+
+// SetPath overrides the probe path (default /v1/models). Point it at a
+// backend endpoint that answers locally — e.g. another lb's /health — when
+// probes must not be proxied onward or show up in access logs.
+func (hc *HealthChecker) SetPath(path string) {
+	if path != "" {
+		hc.path = path
 	}
 }
 
@@ -63,8 +74,7 @@ func (hc *HealthChecker) checkAll() {
 
 // checkBackend checks health of a single backend
 func (hc *HealthChecker) checkBackend(backend *Backend) {
-	// Health check endpoint: /v1/models
-	healthURL := backend.URL.String() + "/v1/models"
+	healthURL := backend.URL.String() + hc.path
 
 	resp, err := hc.client.Get(healthURL)
 	if err != nil {

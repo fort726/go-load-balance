@@ -65,6 +65,24 @@ func main() {
 				Name:  "log-to",
 				Usage: "Append each request/response pair as one JSON object per line (JSONL) to this file",
 			},
+			&cli.StringFlag{
+				Name:  "health-check-path",
+				Usage: "Path probed on each backend for health checks. Use /health when backends are lb instances so probes are answered locally instead of proxied (and logged)",
+				Value: "/v1/models",
+			},
+			&cli.StringFlag{
+				Name:  "log-format",
+				Usage: "Log line format for --log-to: 'pair' (request/response bodies) or 'agentgateway' (flat access-log object with headers and llm.* fields)",
+				Value: "pair",
+			},
+			&cli.BoolFlag{
+				Name:  "log-raw-body",
+				Usage: "Embed the full raw request/response bodies in agentgateway-format log lines (request.body / response.body) for offline analysis",
+			},
+			&cli.StringSliceFlag{
+				Name:  "log-label",
+				Usage: "Static key=value injected into every agentgateway-format log line (repeatable), e.g. --log-label gateway=bench/axk2-router",
+			},
 			&cli.BoolFlag{
 				Name:  "verbose",
 				Usage: "Enable verbose logging",
@@ -158,6 +176,15 @@ func main() {
 					log.Fatalf("Failed to open --log-to file: %v", err)
 				}
 				defer reqLog.Close()
+				if err := reqLog.SetFormat(cmd.String("log-format")); err != nil {
+					log.Fatalf("--log-format: %v", err)
+				}
+				if labels := cmd.StringSlice("log-label"); len(labels) > 0 {
+					if err := reqLog.SetLabels(labels); err != nil {
+						log.Fatalf("--log-label: %v", err)
+					}
+				}
+				reqLog.SetIncludeRawBody(cmd.Bool("log-raw-body"))
 				pool.SetRequestLog(reqLog)
 			}
 
@@ -167,6 +194,7 @@ func main() {
 
 			// Start health checker
 			healthChecker := lib.NewHealthChecker(pool, healthCheckInterval)
+			healthChecker.SetPath(cmd.String("health-check-path"))
 			go healthChecker.Start(ctx)
 
 			// Start status logger
